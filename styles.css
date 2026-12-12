@@ -4849,3 +4849,6 @@ p {
     aspect-ratio: 16 / 9;
   }
 }
+
+.booking-cta { text-align: center; }
+.booking-cta .button-row { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
