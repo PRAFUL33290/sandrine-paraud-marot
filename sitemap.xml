@@ -63,8 +63,14 @@
   </url>
   <url>
     <loc>https://www.sandrine-paraud-marot.fr/blog.html</loc>
-    <lastmod>2026-09-11</lastmod>
+    <lastmod>2026-12-14</lastmod>
     <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://www.sandrine-paraud-marot.fr/je-me-sens-perdu-retrouver-mon-chemin.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
