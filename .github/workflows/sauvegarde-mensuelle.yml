@@ -1,0 +1,111 @@
+name: Sauvegarde mensuelle Sandrine
+
+on:
+  schedule:
+    # 1er du mois, 02:00 UTC (03:00 Paris en hiver, 04:00 en été)
+    - cron: '0 2 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    env:
+      RCLONE_CONFIG_SANDRINE: ${{ secrets.RCLONE_CONFIG_SANDRINE }}
+      MAKE_WEBHOOK_URL_SANDRINE: ${{ secrets.MAKE_WEBHOOK_URL_SANDRINE }}
+    steps:
+      - name: Checkout historique complet
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sauvegarde, envoi Drive, notification Make
+        id: backup
+        shell: bash
+        run: |
+          set -uo pipefail
+          STEP="initialisation"
+          LOG="$(mktemp)"
+          DATE="$(date -u +%F)"
+          ZIP="sandrine-complet-${DATE}.zip"
+          MOIS_NOMS=(JANVIER FEVRIER MARS AVRIL MAI JUIN JUILLET AOUT SEPTEMBRE OCTOBRE NOVEMBRE DECEMBRE)
+          MOIS="${MOIS_NOMS[$((10#$(date -u +%m) - 1))]} $(date -u +%Y)"
+
+          notify_error() {
+            local code="$1"
+            local excerpt
+            excerpt="$(tail -n 5 "$LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"
+            STEP="$STEP" CODE="$code" EXCERPT="$excerpt" ZIP="$ZIP" python3 - <<'PY' || true
+          import json, os, urllib.request
+          payload = {
+              "status": "error",
+              "file": os.environ["ZIP"],
+              "message": f"Echec {os.environ['STEP']} (code {os.environ['CODE']}) : {os.environ['EXCERPT']}",
+              "host": "sandrine-paraud-marot.fr",
+          }
+          req = urllib.request.Request(
+              os.environ["MAKE_WEBHOOK_URL_SANDRINE"],
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json"},
+          )
+          urllib.request.urlopen(req, timeout=30).read()
+          PY
+          }
+
+          trap 'code=$?; notify_error "$code"; exit "$code"' ERR
+          set -e
+
+          STEP="installation rclone"
+          curl -fsSL -o /tmp/rclone.zip https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-amd64.zip >>"$LOG" 2>&1
+          unzip -q -o /tmp/rclone.zip -d /tmp/rclone-dist
+          RCLONE="$(find /tmp/rclone-dist -name rclone -type f | head -n1)"
+          chmod +x "$RCLONE"
+
+          STEP="configuration rclone"
+          mkdir -p "$HOME/.config/rclone"
+          umask 077
+          printf '%s' "$RCLONE_CONFIG_SANDRINE" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+          STEP="creation du ZIP"
+          git bundle create /tmp/sandrine-historique.bundle --all >>"$LOG" 2>&1
+          zip -qr "$ZIP" . -x '.git/*' -x "$ZIP"
+          zip -qj "$ZIP" /tmp/sandrine-historique.bundle
+          sha256sum "$ZIP"
+          SIZE_BYTES="$(stat -c%s "$ZIP")"
+          SIZE_HUMAN="$(python3 -c "s=$SIZE_BYTES; print(f'{s/1048576:.1f} MB' if s>=1048576 else f'{s/1024:.1f} KB')")"
+          echo "Archive prete : $ZIP ($SIZE_BYTES octets)"
+
+          STEP="envoi Google Drive"
+          "$RCLONE" copy "$ZIP" "sandrine:${MOIS}/" --quiet >>"$LOG" 2>&1
+
+          STEP="verification taille distante"
+          REMOTE_BYTES="$("$RCLONE" size --json "sandrine:${MOIS}/${ZIP}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
+          echo "Taille locale=$SIZE_BYTES Drive=$REMOTE_BYTES"
+          test "$REMOTE_BYTES" = "$SIZE_BYTES"
+
+          STEP="lien Drive et notification Make"
+          DRIVE_LINK="$("$RCLONE" link "sandrine:${MOIS}/${ZIP}")"
+          ZIP="$ZIP" SIZE_BYTES="$SIZE_BYTES" SIZE_HUMAN="$SIZE_HUMAN" DRIVE_LINK="$DRIVE_LINK" python3 - <<'PY'
+          import json, os, urllib.request
+          payload = {
+              "status": "ok",
+              "file": os.environ["ZIP"],
+              "size_bytes": int(os.environ["SIZE_BYTES"]),
+              "size_human": os.environ["SIZE_HUMAN"],
+              "drive_link": os.environ["DRIVE_LINK"],
+              "message": "",
+              "host": "sandrine-paraud-marot.fr",
+          }
+          req = urllib.request.Request(
+              os.environ["MAKE_WEBHOOK_URL_SANDRINE"],
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json"},
+          )
+          urllib.request.urlopen(req, timeout=30).read()
+          print("Notification Make envoyee (status=ok)")
+          PY
+          trap - ERR
+          echo "Termine : $ZIP vers SAUVEGARDE SANDRINE/${MOIS}/"
