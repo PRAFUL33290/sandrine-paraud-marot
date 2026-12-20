@@ -87,7 +87,9 @@ jobs:
           test "$REMOTE_BYTES" = "$SIZE_BYTES"
 
           STEP="lien Drive et notification Make"
-          DRIVE_LINK="$("$RCLONE" link "sandrine:${MOIS}/${ZIP}")"
+          DRIVE_ID="$("$RCLONE" lsjson --stat "sandrine:${MOIS}/${ZIP}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["ID"])')"
+          test -n "$DRIVE_ID"
+          DRIVE_LINK="https://drive.google.com/file/d/${DRIVE_ID}/view"
           ZIP="$ZIP" SIZE_BYTES="$SIZE_BYTES" SIZE_HUMAN="$SIZE_HUMAN" DRIVE_LINK="$DRIVE_LINK" python3 - <<'PY'
           import json, os, urllib.request
           payload = {
